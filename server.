@@ -1,0 +1,49 @@
+// 1×1 pixel tracking server — deploy to Render, Railway, or Glitch (free)
+const http = require('http');
+const url  = require('url');
+const fs   = require('fs');
+
+const PORT = process.env.PORT || 3000;
+const FILE = './reads.json';
+
+// 1×1 transparent PNG
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+let reads = {};
+try { reads = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch(e) {}
+function save() { fs.writeFileSync(FILE, JSON.stringify(reads, null, 2)); }
+
+http.createServer((req, res) => {
+  const { pathname } = url.parse(req.url);
+  res.setHeader('Access-Control-Allow-Origin', '*');
+
+  // Tracking pixel endpoint
+  const px = pathname.match(/^\/pixel\/([a-z0-9]+)\.png$/i);
+  if (px) {
+    const id = px[1];
+    if (!reads[id]) reads[id] = [];
+    reads[id].push({
+      time: new Date().toISOString(),
+      ip: req.headers['x-forwarded-for'] || req.socket.remoteAddress
+    });
+    save();
+    res.writeHead(200, {
+      'Content-Type':  'image/png',
+      'Content-Length': PIXEL.length,
+      'Cache-Control': 'no-store, no-cache, must-revalidate'
+    });
+    return res.end(PIXEL);
+  }
+
+  // Read-status query endpoint
+  const rd = pathname.match(/^\/reads\/([a-z0-9]+)$/i);
+  if (rd) {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ reads: reads[rd[1]] || [] }));
+  }
+
+  res.writeHead(404); res.end();
+}).listen(PORT, () => console.log('Pixel server on port', PORT));
